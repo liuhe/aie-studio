@@ -1064,6 +1064,7 @@ export function ChatPanel({
     if (!wsRef.current || status === 'closed' || status === 'connecting' || status === 'reconnecting') return;
     const text = raw.trim();
     if (!text && pendingImages.length === 0) return;
+    forms.declineAllPending(); // rule-310: sending ≡ "Reply in chat"
     sendPrompt(text, pendingImages);
     attachments.clear();
     if (!titleSetFromMsg.current && onTitle && text) {

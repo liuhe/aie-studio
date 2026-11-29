@@ -58,6 +58,15 @@ export function useElicitationHost({ agentName, sendKey, scrollRef, cards, showT
     setElicitations((cur) => cur.map((e) => (e.req.id === req.id ? { ...e, recap } : e)));
   }
 
+  // Rule-310: a chat message sent while forms are pending means "reply in
+  // chat" for all of them — decline each (same path as the button) so the
+  // agent's blocked request is closed on the wire *before* the prompt goes
+  // out, instead of lingering in the server's pending set as a ghost form
+  // that every re-attach replays.
+  function declineAllPending() {
+    for (const e of elicitations) if (!e.recap) answer(e.req, null);
+  }
+
   // Model: web.PendingFormInputLock. Unlock is one-shot: it lasts until the
   // pending set empties, then the next form locks again (rule-310).
   const [inputUnlocked, setInputUnlocked] = useState(false);
@@ -114,5 +123,5 @@ export function useElicitationHost({ agentName, sendKey, scrollRef, cards, showT
       .map((e) => <div key={String(e.req.id)} className="msg msg-tool msg-elicit-orphan">{renderEntry(e)}</div>);
   }
 
-  return { elicitations, pendingCount, add, expire, settle, clear, inputLock, renderFor, renderOrphans };
+  return { elicitations, pendingCount, add, expire, settle, clear, declineAllPending, inputLock, renderFor, renderOrphans };
 }

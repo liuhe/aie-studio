@@ -179,8 +179,16 @@ export function bindElicitationsToCards(
   const out = new Map<number | string, string>();
   const claimed = new Set<string>();
   const unbound: Array<number | string> = [];
+  // An explicit toolCallId only binds when that card is actually in the
+  // stream (rule-303). A reconnect while the ask is still open rebuilds the
+  // cards from Devin's DB, which doesn't have the in-flight tool_call yet,
+  // while the pending request is replayed with its toolCallId intact —
+  // binding blindly would park the form under a card nobody renders, so it
+  // shows nowhere while the input stays locked. Treat it as unbound instead:
+  // positional pairing, else orphan (rule-304).
+  const present = new Set(cards.map((c) => c.toolCallId));
   for (const e of elicitations) {
-    if (e.toolCallId) { out.set(e.id, e.toolCallId); claimed.add(e.toolCallId); }
+    if (e.toolCallId && present.has(e.toolCallId)) { out.set(e.id, e.toolCallId); claimed.add(e.toolCallId); }
     else unbound.push(e.id);
   }
   if (unbound.length === 0) return out;

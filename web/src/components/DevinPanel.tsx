@@ -21,6 +21,7 @@ import { ImageAttachmentStrip, useImageAttachments, type ImageAttachment } from 
 import { parseImageDataUrl, toWireImages } from '../lib/imageAttachments';
 import { isSendKeyTrigger } from '../lib/sendKey';
 import { parseElicitationRequest } from '../lib/elicitation';
+import { mergeInflightToolCards } from '../lib/inflightCards';
 import { acpCommandsToItems, type AcpAvailableCommand } from '../lib/commandPicker';
 import { logDebug } from '../lib/debugLog';
 import { getDevinSession } from '../api';
@@ -583,7 +584,8 @@ export function DevinPanel({
       for (const b of built) roles[b.role] = (roles[b.role] ?? 0) + 1;
       const rolesStr = Object.entries(roles).map(([k, v]) => `${k}=${v}`).join(' ') || '(none)';
       logDebug(TX, `built ${built.length} msgs from transcript (roles: ${rolesStr}) model=${m ?? '(none)'}`);
-      setMsgs(built);
+      // Rule-481: carry over tool cards still in flight (not in the DB yet).
+      setMsgs((cur) => mergeInflightToolCards(built, cur));
       setOldestIdx(startIndex ?? 0);
       if (m) {
         // Surface the model from the DB so the status bar isn't blank before
@@ -1401,6 +1403,7 @@ export function DevinPanel({
     const text = raw.trim();
     if (!text && pendingImages.length === 0) return;
     if (status === 'closed' || status === 'reconnecting' || status === 'connecting' || status === 'replaying') return;
+    forms.declineAllPending(); // rule-310: sending ≡ "Reply in chat"
     sendPrompt(text, pendingImages);
     attachments.clear();
     if (!titleSetFromMsg.current && onTitle && text) {

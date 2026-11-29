@@ -141,6 +141,18 @@ describe('bindElicitationsToCards', () => {
     expect(m2.has('a')).toBe(false);
     expect(m2.get('b')).toBe('ask3');
   });
+  it('ignores an explicit toolCallId whose card is missing (reconnect mid-ask) and falls back', () => {
+    // Positional fallback: the replayed request pairs with the trailing unclaimed ask card.
+    const m = bindElicitationsToCards([{ id: 'e1', toolCallId: 'gone' }], cards);
+    expect(m.get('e1')).toBe('ask3');
+    // No ask card at all → unbound, so renderOrphans picks it up; never "bound to nothing".
+    const m2 = bindElicitationsToCards([{ id: 'e1', toolCallId: 'gone' }], [cards[0]]);
+    expect(m2.has('e1')).toBe(false);
+    // The missing id must not "claim" a card away from positional requests either.
+    const m3 = bindElicitationsToCards([{ id: 'e0', toolCallId: 'gone' }, { id: 'e1' }], cards);
+    expect(m3.get('e0')).toBe('ask2');
+    expect(m3.get('e1')).toBe('ask3');
+  });
 });
 
 describe('appendAttachmentHint (rule-318)', () => {
