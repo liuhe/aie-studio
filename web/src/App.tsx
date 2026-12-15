@@ -977,7 +977,7 @@ export default function App() {
   }
 
   // Model: web.RenameDevinTab (rule-479) — parallel to renameSdkTab. The
-  // server forwards ACP session/rename to the live devin process; Devin
+  // server forwards _cognition.ai/session/rename to the live devin process; Devin
   // persists it and the resume list follows. Tab title set right away.
   async function renameDevinTab(tab: Tab) {
     if (tab.type !== 'devin' || !tab.resumeId || !activeProjectId) return;
@@ -1027,6 +1027,56 @@ export default function App() {
     return undefined;
   }
 
+  // Model: web.SessionPicker rule-482 / SdkSessionPicker rule-483 / DevinPanel
+  // rule-484 — mark resume-list rows whose session already has a Tab in this
+  // project's workspace (any Group). Picking such a row activates that Tab.
+  const OPEN_TITLE = 'This session already has a tab in this project — picking it switches to that tab';
+  function openTabMark(sessionId: string, kinds: Tab['type'][]): Pick<PickerItem, 'open' | 'openTitle'> {
+    const tab = tabs.find((t) => kinds.includes(t.type) && 'resumeId' in t && t.resumeId === sessionId);
+    if (!tab) return {};
+    const gid = tabGroupId(tab);
+    if (gid === activeGroupId) return { open: '▣ tab open', openTitle: OPEN_TITLE };
+    return { open: `▣ tab open · ${groupName(groups, gid)}`, openTitle: OPEN_TITLE };
+  }
+  const CLAUDE_KINDS: Tab['type'][] = ['session', 'claude-sdk'];
+
+  // Model: web.SessionPicker rule-485 / SdkSessionPicker rule-486 / DevinPanel
+  // rule-487 — "■ stop" on rows that are live on the server but have no Tab
+  // here. Reuses the server Reset use cases (kill + forget) without opening
+  // or remounting anything; on success the row drops to `rest` (its non-live
+  // badge) and `onStopped` lets the caller forget the live flag.
+  const STOP_CONFIRM = 'End the server-side process for this session?\n\nA reply that is still generating will be lost, and tabs attached to it on other devices will be disconnected. The session itself stays in the resume list.';
+  function stopMark(
+    kind: 'session' | 'claude-sdk' | 'devin' | null,
+    sessionId: string,
+    hasTab: boolean,
+    rest: Pick<PickerItem, 'badge' | 'badgeTitle'>,
+    onStopped: () => void,
+  ): Pick<PickerItem, 'onStop'> {
+    const pid = activeProjectId;
+    if (!kind || hasTab || !pid) return {};
+    return {
+      onStop: async () => {
+        if (!confirm(STOP_CONFIRM)) return;
+        try {
+          await resetSession(pid, kind, sessionId);
+        } catch (e: any) {
+          alert(`Stop failed: ${e?.message ?? e}`);
+          return;
+        }
+        logDebug('tab', `resume list: stopped live ${kind} session ${sessionId}`);
+        onStopped();
+        setPicker((p) => p && {
+          ...p,
+          items: p.items.map((it) => (it.id === sessionId ? { ...it, badge: rest.badge, badgeTitle: rest.badgeTitle, onStop: undefined } : it)),
+        });
+      },
+    };
+  }
+  function liveKind(live: 'cli' | 'sdk' | null | undefined): 'session' | 'claude-sdk' | null {
+    return live === 'cli' ? 'session' : live === 'sdk' ? 'claude-sdk' : null;
+  }
+
   // Model: web.SessionPicker — resume list for the classic bridge.
   const resumeCliSessions = async () => {
     if (!activeProject) return;
@@ -1035,20 +1085,26 @@ export default function App() {
       alert('No resumable Claude sessions for this project');
       return;
     }
-    const items: PickerItem[] = list.map((s) => ({
-      id: s.uuid,
-      primary: s.title || s.preview || s.uuid.slice(0, 8),
-      secondary: s.uuid.slice(0, 8),
-      timestamp: s.mtime,
-      badge: liveBadge(s.live) ?? (s.wire ? `⚡ ${s.wire} wire` : undefined),
-      badgeTitle: s.live ? LIVE_TITLE : s.wire ? WIRE_TITLE : undefined,
-    }));
+    const stopped = new Set<string>();
+    const items: PickerItem[] = list.map((s) => {
+      const mark = openTabMark(s.uuid, CLAUDE_KINDS);
+      const wireBadge = { badge: s.wire ? `⚡ ${s.wire} wire` : undefined, badgeTitle: s.wire ? WIRE_TITLE : undefined };
+      return {
+        id: s.uuid,
+        primary: s.title || s.preview || s.uuid.slice(0, 8),
+        secondary: s.uuid.slice(0, 8),
+        timestamp: s.mtime,
+        ...(s.live ? { badge: liveBadge(s.live), badgeTitle: LIVE_TITLE } : wireBadge),
+        ...mark,
+        ...stopMark(liveKind(s.live), s.uuid, !!mark.open, wireBadge, () => stopped.add(s.uuid)),
+      };
+    });
     setPicker({
       title: 'Resume Claude session',
       items,
       onPick: (uuid) => {
         const s = list.find((x) => x.uuid === uuid);
-        if (s) openResumedClaude(s.uuid, s.title || s.preview.slice(0, 30) || s.uuid.slice(0, 8), s.live);
+        if (s) openResumedClaude(s.uuid, s.title || s.preview.slice(0, 30) || s.uuid.slice(0, 8), stopped.has(s.uuid) ? null : s.live);
         setPicker(null);
       },
     });
@@ -1062,20 +1118,26 @@ export default function App() {
       alert('No resumable Claude sessions for this project');
       return;
     }
-    const items: PickerItem[] = list.map((s) => ({
-      id: s.sessionId,
-      primary: s.title || s.sessionId.slice(0, 8),
-      secondary: s.sessionId.slice(0, 8),
-      timestamp: s.lastModified,
-      badge: liveBadge(s.liveIn),
-      badgeTitle: s.liveIn ? LIVE_TITLE : undefined,
-    }));
+    const stopped = new Set<string>();
+    const items: PickerItem[] = list.map((s) => {
+      const mark = openTabMark(s.sessionId, CLAUDE_KINDS);
+      return {
+        id: s.sessionId,
+        primary: s.title || s.sessionId.slice(0, 8),
+        secondary: s.sessionId.slice(0, 8),
+        timestamp: s.lastModified,
+        badge: liveBadge(s.liveIn),
+        badgeTitle: s.liveIn ? LIVE_TITLE : undefined,
+        ...mark,
+        ...stopMark(liveKind(s.liveIn), s.sessionId, !!mark.open, {}, () => stopped.add(s.sessionId)),
+      };
+    });
     setPicker({
       title: 'Resume Claude session',
       items,
       onPick: (sid) => {
         const s = list.find((x) => x.sessionId === sid);
-        if (s) openResumedClaude(s.sessionId, s.title || s.sessionId.slice(0, 8), s.liveIn);
+        if (s) openResumedClaude(s.sessionId, s.title || s.sessionId.slice(0, 8), stopped.has(s.sessionId) ? null : s.liveIn);
         setPicker(null);
       },
     });
@@ -1814,15 +1876,20 @@ export default function App() {
                     alert('No resumable Devin sessions for this project');
                     return;
                   }
-                  const items: PickerItem[] = list.map((s) => ({
-                    id: s.sessionId,
-                    primary: s.title || s.sessionId,
-                    secondary: s.sessionId,
-                    timestamp: s.updatedAt ? new Date(s.updatedAt).getTime() : undefined,
-                    // Model: DevinPanel rule-099 / server.ListDevinSessions rule-477.
-                    badge: s.live ? '● live' : undefined,
-                    badgeTitle: s.live ? LIVE_TITLE : undefined,
-                  }));
+                  const items: PickerItem[] = list.map((s) => {
+                    const mark = openTabMark(s.sessionId, ['devin']);
+                    return {
+                      id: s.sessionId,
+                      primary: s.title || s.sessionId,
+                      secondary: s.sessionId,
+                      timestamp: s.updatedAt ? new Date(s.updatedAt).getTime() : undefined,
+                      // Model: DevinPanel rule-099 / server.ListDevinSessions rule-477.
+                      badge: s.live ? '● live' : undefined,
+                      badgeTitle: s.live ? LIVE_TITLE : undefined,
+                      ...mark,
+                      ...stopMark(s.live ? 'devin' : null, s.sessionId, !!mark.open, {}, () => {}),
+                    };
+                  });
                   setPicker({
                     title: 'Resume Devin session',
                     items,

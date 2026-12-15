@@ -1412,6 +1412,22 @@ pre {
   font: inherit;
 }
 .session-picker-item:hover { background: var(--bg-hover); }
+.session-picker-row { display: flex; align-items: center; gap: 4px; }
+.session-picker-row > .session-picker-item { flex: 1; min-width: 0; }
+.session-picker-stop {
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--border, #555);
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin-right: 4px;
+  font-size: 11px;
+  color: #d95926;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.session-picker-stop:hover:not(:disabled) { background: var(--bg-hover); }
+.session-picker-stop:disabled { opacity: 0.5; cursor: default; }
 .session-picker-item-primary {
   font-size: 13px;
   overflow: hidden;
@@ -1426,6 +1442,7 @@ pre {
   margin-top: 2px;
 }
 .session-picker-item-badge { color: #d95926; font-weight: 600; white-space: nowrap; }
+.session-picker-item-open { color: var(--accent, #4a90d9); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-picker-item-secondary {
   font-family: ui-monospace, SFMono-Regular, monospace;
 }

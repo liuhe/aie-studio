@@ -63,7 +63,7 @@ type DevinSessionEntry = {
   // The one `_cognition.ai/revert/execute` RPC we're waiting on (rule-364),
   // with the edited prompt to write once the agent confirms.
   pendingRevert: { id: number; stepId: string; text: string; images: WireImage[] } | null;
-  // Model: server.RenameDevinSession (rule-478). session/rename RPCs sent on
+  // Model: server.RenameDevinSession (rule-478). _cognition.ai/session/rename RPCs sent on
   // behalf of a REST caller, awaiting the agent's response, keyed by rpc id.
   pendingRenames: Map<number, { resolve: (msg: any) => void; timer: NodeJS.Timeout }>;
   killTimer?: NodeJS.Timeout;
@@ -287,7 +287,7 @@ function readMainChainId(sessionId: string): number | null {
   }
 }
 
-// Model: server.RenameDevinSession (rule-478). Forward ACP session/rename to
+// Model: server.RenameDevinSession (rule-478). Forward _cognition.ai/session/rename to
 // the live process and resolve with the agent's JSON-RPC response — or a
 // synthetic error on timeout / process exit. Devin persists the title in its
 // own sessions.db (we never write it) and pushes session_info_update{title}.
@@ -297,13 +297,13 @@ function renameLiveSession(entry: DevinSessionEntry, title: string): Promise<any
     const id = nextRpcId(entry);
     const timer = setTimeout(() => {
       entry.pendingRenames.delete(id);
-      resolve({ error: { code: 'timeout', message: 'devin did not answer session/rename in time' } });
+      resolve({ error: { code: 'timeout', message: 'devin did not answer _cognition.ai/session/rename in time' } });
     }, RENAME_TIMEOUT_MS);
     entry.pendingRenames.set(id, { resolve, timer });
     writeRpc(entry, {
       jsonrpc: '2.0',
       id,
-      method: 'session/rename',
+      method: '_cognition.ai/session/rename',
       params: { sessionId: entry.sessionId, title },
     });
   });
@@ -703,7 +703,7 @@ function wireProcess(entry: DevinSessionEntry, onInit: (sessionIdNow: string | n
       return;
     }
 
-    // session/rename response awaited by the REST route (rule-478). Still
+    // _cognition.ai/session/rename response awaited by the REST route (rule-478). Still
     // broadcast so clients see the full RPC trace.
     if (typeof msg?.id === 'number' && entry.pendingRenames.has(msg.id)) {
       const pr = entry.pendingRenames.get(msg.id)!;
